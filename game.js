@@ -1,29 +1,25 @@
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
-
 const startScreen = document.getElementById("start-screen");
 const hud = document.getElementById("hud");
 const pauseScreen = document.getElementById("pause-screen");
 const gameOver = document.getElementById("game-over");
 const playerName = document.getElementById("player-name");
+const roomCode = document.getElementById("room-code");
 const scoreEl = document.getElementById("score");
 const rankEl = document.getElementById("rank");
 const finalScore = document.getElementById("final-score");
+const shareButton = document.getElementById("share-button");
 
 const COLS = 48;
 const ROWS = 48;
-const BOT_COUNT = 7;
-const colors = ["#2e9fdf", "#ffce3e", "#ef5d78", "#7f72dc", "#4ec5b3", "#f58ac7", "#91dd69", "#ff9f43"];
-
-let cellSize = 16;
-let grid = [];
 let ownerGrid = [];
-let player;
-let bots = [];
+let players = [];
+let localId = null;
+let socket = null;
 let running = false;
 let paused = false;
-let lastTime = 0;
-let moveAccumulator = 0;
+let cellSize = 16;
 let camera = { x: 0, y: 0 };
 
 function resize() {
@@ -36,203 +32,84 @@ function resize() {
   cellSize = Math.max(12, Math.min(19, innerWidth / 55));
 }
 
-function initGame() {
-  grid = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
-  ownerGrid = Array.from({ length: ROWS }, () => Array(COLS).fill(-1));
-  bots = [];
+function getLocalPlayer() {
+  return players.find(player => player.id === localId);
+}
 
-  player = makePlayer(0, 8, 8, colors[0], playerName.value.trim() || "Player");
-  claimHome(player);
+function connect() {
+  const name = playerName.value.trim() || "Player";
+  const code = roomCode.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) || "ARENA";
+  roomCode.value = code;
 
-  const spots = [[COLS - 9, 8], [COLS - 9, ROWS - 9], [8, ROWS - 9], [24, 5], [24, ROWS - 6], [5, 24], [COLS - 6, 24]];
-  spots.forEach(([x, y], i) => {
-    const bot = makePlayer(i + 1, x, y, colors[i + 1], ["Nova", "Pixel", "Mako", "Luna", "Rex", "Zeta", "Kira"][i]);
-    claimHome(bot);
-    bots.push(bot);
+  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  socket = new WebSocket(`${protocol}//${location.host}`);
+  socket.addEventListener("open", () => {
+    socket.send(JSON.stringify({ type: "join", name, room: code }));
   });
-
-  running = true;
-  paused = false;
-  lastTime = performance.now();
-  moveAccumulator = 0;
-  startScreen.hidden = true;
-  gameOver.hidden = true;
-  pauseScreen.hidden = true;
-  hud.hidden = false;
-  updateScore();
-  requestAnimationFrame(loop);
-}
-
-function makePlayer(id, x, y, color, name) {
-  return { id, x, y, color, name, dx: 1, dy: 0, nextDx: 1, nextDy: 0, trail: [], alive: true, bot: id !== 0, turnTimer: 0 };
-}
-
-function claimHome(p) {
-  const left = Math.max(1, p.x - 2);
-  const right = Math.min(COLS - 2, p.x + 2);
-  const top = Math.max(1, p.y - 2);
-  const bottom = Math.min(ROWS - 2, p.y + 2);
-  for (let y = top; y <= bottom; y++) {
-    for (let x = left; x <= right; x++) {
-      ownerGrid[y][x] = p.id;
+  socket.addEventListener("message", event => {
+    const message = JSON.parse(event.data);
+    if (message.type === "joined") {
+      localId = message.id;
+      running = true;
+      startScreen.hidden = true;
+      gameOver.hidden = true;
+      pauseScreen.hidden = true;
+      hud.hidden = false;
+      shareButton.textContent = "INVITE FRIENDS";
+      const url = new URL(location.href);
+      url.searchParams.set("room", message.room);
+      history.replaceState({}, "", url);
     }
-  }
-  p.dx = p.id === 0 ? 1 : p.x < COLS / 2 ? 1 : -1;
-  p.dy = 0;
-  p.nextDx = p.dx;
-  p.nextDy = p.dy;
-}
-
-function isOwned(p, x, y) {
-  return ownerGrid[y]?.[x] === p.id;
-}
-
-function getPlayers() {
-  if (!player) return bots.filter(p => p?.alive);
-  return [player, ...bots].filter(p => p?.alive);
-}
-
-function movePlayer(p) {
-  p.dx = p.nextDx;
-  p.dy = p.nextDy;
-  const nx = p.x + p.dx;
-  const ny = p.y + p.dy;
-
-  if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) {
-    if (p.bot) { chooseBotTurn(p, true); }
-    else { p.nextDx = p.dx * -1; p.nextDy = p.dy * -1; p.dx = p.nextDx; p.dy = p.nextDy; }
-    return;
-  }
-
-  p.x = nx;
-  p.y = ny;
-  if (!isOwned(p, p.x, p.y)) {
-    p.trail.push({ x: p.x, y: p.y, id: p.id });
-  } else if (p.trail.length) {
-    captureTrail(p);
-  }
-}
-
-function captureTrail(p) {
-  const trailSet = new Set(p.trail.map(v => `${v.x},${v.y}`));
-  const visited = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
-  const stack = [];
-
-  for (let x = 0; x < COLS; x++) {
-    stack.push([x, 0], [x, ROWS - 1]);
-  }
-  for (let y = 0; y < ROWS; y++) {
-    stack.push([0, y], [COLS - 1, y]);
-  }
-
-  while (stack.length) {
-    const [x, y] = stack.pop();
-    if (x < 0 || x >= COLS || y < 0 || y >= ROWS || visited[y][x]) continue;
-    if (trailSet.has(`${x},${y}`) || ownerGrid[y][x] === p.id) continue;
-    visited[y][x] = true;
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nx = x + dx, ny = y + dy;
-      if (nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS) stack.push([nx, ny]);
+    if (message.type === "state") {
+      ownerGrid = message.ownerGrid;
+      players = message.players;
+      updateHud();
     }
-  }
-
-  for (let y = 0; y < ROWS; y++) {
-    for (let x = 0; x < COLS; x++) {
-      if (trailSet.has(`${x},${y}`) || (!visited[y][x] && ownerGrid[y][x] !== p.id)) {
-        ownerGrid[y][x] = p.id;
-      }
+    if (message.type === "error") {
+      alert(message.message);
+      socket.close();
     }
-  }
-  p.trail = [];
-}
-
-function chooseBotTurn(p, forced = false) {
-  p.turnTimer++;
-  const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
-  const candidates = dirs.filter(([dx, dy]) => {
-    if (dx === -p.dx && dy === -p.dy) return false;
-    const nx = p.x + dx, ny = p.y + dy;
-    return nx >= 1 && nx < COLS - 1 && ny >= 1 && ny < ROWS - 1;
   });
-  if (!candidates.length) return;
-
-  let choice;
-  if (!forced && p.turnTimer < 6 && Math.random() > 0.3) {
-    choice = [p.dx, p.dy];
-  } else {
-    p.turnTimer = 0;
-    choice = candidates[Math.floor(Math.random() * candidates.length)];
-  }
-  p.nextDx = choice[0];
-  p.nextDy = choice[1];
+  socket.addEventListener("close", () => {
+    if (running) {
+      running = false;
+      finalScore.textContent = "Connection lost";
+      gameOver.hidden = false;
+      hud.hidden = true;
+    }
+  });
 }
 
-function checkCollisions() {
-  for (const p of getPlayers()) {
-    for (const q of getPlayers()) {
-      if (p.id === q.id) continue;
-      if (p.x === q.x && p.y === q.y) {
-        // Two heads meet: eliminate both only if neither is on its territory.
-        if (!isOwned(p, p.x, p.y) || !isOwned(q, q.x, q.y)) {
-          p.alive = false;
-          q.alive = false;
-        }
-        continue;
-      }
-    }
-  }
-
-  for (const p of getPlayers()) {
-    if (p.trail.length === 0) continue;
-    for (const q of getPlayers()) {
-      if (p.id === q.id) continue;
-      if (p.trail.some(v => v.x === q.x && v.y === q.y)) {
-        q.alive = false;
-      }
-    }
-  }
-
-  if (!player.alive) endGame();
-}
-
-function updateScore() {
-  const scores = getPlayers().map(p => ({
-    p,
-    score: ownerGrid.flat().filter(id => id === p.id).length
+function updateHud() {
+  const scores = players.map(player => ({
+    player,
+    score: ownerGrid.flat().filter(id => id === player.id).length
   })).sort((a, b) => b.score - a.score);
-  const playerScore = scores.find(v => v.p.id === 0)?.score || 0;
-  scoreEl.textContent = (playerScore / (COLS * ROWS) * 100).toFixed(1) + "%";
-  rankEl.textContent = scores.findIndex(v => v.p.id === 0) + 1;
-}
+  const mine = scores.find(item => item.player.id === localId);
+  const rank = scores.findIndex(item => item.player.id === localId) + 1;
+  scoreEl.textContent = mine ? `${(mine.score / (COLS * ROWS) * 100).toFixed(1)}%` : "0%";
+  rankEl.textContent = rank > 0 ? rank : "-";
 
-function loop(time) {
-  if (!running) return;
-  const dt = Math.min(50, time - lastTime);
-  lastTime = time;
-  if (!paused) {
-    moveAccumulator += dt;
-    if (moveAccumulator >= 72) {
-      moveAccumulator = 0;
-      bots.forEach(p => { if (p.alive) chooseBotTurn(p); });
-      getPlayers().forEach(movePlayer);
-      checkCollisions();
-      updateScore();
-    }
+  const local = getLocalPlayer();
+  if (running && local && !local.alive) {
+    running = false;
+    hud.hidden = true;
+    finalScore.textContent = `${scoreEl.textContent} territory`;
+    gameOver.hidden = false;
   }
-  draw();
-  requestAnimationFrame(loop);
 }
 
 function worldCenter() {
   const worldWidth = COLS * cellSize;
   const worldHeight = ROWS * cellSize;
-  if (!player) {
-    camera.x = Math.round(innerWidth / 2 - worldWidth / 2);
-    camera.y = Math.round(innerHeight / 2 - worldHeight / 2);
-    return;
+  const local = getLocalPlayer();
+  if (!local) {
+    camera.x = (innerWidth - worldWidth) / 2;
+    camera.y = (innerHeight - worldHeight) / 2;
+  } else {
+    camera.x = innerWidth / 2 - (local.x + 0.5) * cellSize;
+    camera.y = innerHeight / 2 - (local.y + 0.5) * cellSize;
   }
-  camera.x = Math.round(innerWidth / 2 - (player.x + 0.5) * cellSize);
-  camera.y = Math.round(innerHeight / 2 - (player.y + 0.5) * cellSize);
   camera.x = Math.max(innerWidth - worldWidth - 160, Math.min(160, camera.x));
   camera.y = Math.max(innerHeight - worldHeight - 160, Math.min(160, camera.y));
 }
@@ -243,32 +120,23 @@ function draw() {
   ctx.fillRect(0, 0, innerWidth, innerHeight);
   worldCenter();
 
-  if (!ownerGrid.length) {
-    ctx.fillStyle = "#eaf8f4";
-    ctx.fillRect(camera.x, camera.y, COLS * cellSize, ROWS * cellSize);
-    return;
-  }
-
   ctx.save();
   ctx.translate(camera.x, camera.y);
-
-  ctx.fillStyle = "#eaf8f4";
+  ctx.fillStyle = "#edf8f5";
   ctx.fillRect(0, 0, COLS * cellSize, ROWS * cellSize);
 
   for (let y = 0; y < ROWS; y++) {
     for (let x = 0; x < COLS; x++) {
-      const id = ownerGrid[y][x];
-      if (id >= 0) {
-        const p = getPlayers().find(v => v.id === id);
-        if (p) {
-          ctx.fillStyle = p.color + "55";
-          ctx.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
-        }
-      }
+      const id = ownerGrid[y]?.[x];
+      if (id === undefined || id < 0) continue;
+      const owner = players.find(player => player.id === id);
+      if (!owner) continue;
+      ctx.fillStyle = owner.color + "55";
+      ctx.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
     }
   }
 
-  ctx.strokeStyle = "rgba(181,199,218,.055)";
+  ctx.strokeStyle = "rgba(93, 144, 162, 0.10)";
   ctx.lineWidth = 1;
   for (let x = 0; x <= COLS; x++) {
     ctx.beginPath();
@@ -283,56 +151,52 @@ function draw() {
     ctx.stroke();
   }
 
-  ctx.strokeStyle = "rgba(255,255,255,.12)";
-  ctx.strokeRect(1, 1, COLS * cellSize - 2, ROWS * cellSize - 2);
-
-  for (const p of getPlayers()) {
-    ctx.fillStyle = p.color;
-    ctx.shadowColor = p.color;
-    ctx.shadowBlur = 12;
-    for (const pos of p.trail) {
+  for (const player of players) {
+    if (!player.alive) continue;
+    ctx.fillStyle = player.color;
+    ctx.shadowColor = player.color;
+    ctx.shadowBlur = 10;
+    for (const pos of player.trail || []) {
       ctx.fillRect(pos.x * cellSize + 2, pos.y * cellSize + 2, cellSize - 4, cellSize - 4);
     }
     ctx.shadowBlur = 0;
-  }
 
-  for (const p of getPlayers()) {
-    const cx = (p.x + 0.5) * cellSize;
-    const cy = (p.y + 0.5) * cellSize;
-    ctx.fillStyle = p.color;
-    ctx.shadowColor = p.color;
-    ctx.shadowBlur = 16;
+    const cx = (player.x + 0.5) * cellSize;
+    const cy = (player.y + 0.5) * cellSize;
+    ctx.fillStyle = player.color;
     ctx.beginPath();
-    ctx.arc(cx, cy, cellSize * 0.43, 0, Math.PI * 2);
+    ctx.arc(cx, cy, cellSize * 0.46, 0, Math.PI * 2);
     ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = "rgba(255,255,255,.72)";
+
+    ctx.fillStyle = "#fff";
+    ctx.globalAlpha = 0.8;
     ctx.beginPath();
     ctx.arc(cx - cellSize * 0.12, cy - cellSize * 0.12, cellSize * 0.11, 0, Math.PI * 2);
     ctx.fill();
-  }
+    ctx.globalAlpha = 1;
 
+    ctx.font = `800 ${Math.max(10, cellSize * 0.66)}px Nunito, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillStyle = "#173454";
+    ctx.shadowColor = "#fff";
+    ctx.shadowBlur = 5;
+    ctx.fillText(player.name, cx, cy + cellSize * 0.6);
+    ctx.shadowBlur = 0;
+  }
   ctx.restore();
 
-  const vignette = ctx.createRadialGradient(innerWidth/2, innerHeight/2, innerWidth*.2, innerWidth/2, innerHeight/2, innerWidth*.75);
-  vignette.addColorStop(0, "rgba(0,0,0,0)");
-  vignette.addColorStop(1, "rgba(0,0,0,.32)");
+  const vignette = ctx.createRadialGradient(innerWidth / 2, innerHeight / 2, innerWidth * 0.18, innerWidth / 2, innerHeight / 2, innerWidth * 0.72);
+  vignette.addColorStop(0, "rgba(255,255,255,0)");
+  vignette.addColorStop(1, "rgba(31,102,145,.18)");
   ctx.fillStyle = vignette;
   ctx.fillRect(0, 0, innerWidth, innerHeight);
+  requestAnimationFrame(draw);
 }
 
 function setDirection(dx, dy) {
-  if (!running || paused) return;
-  if (dx === -player.dx && dy === -player.dy) return;
-  player.nextDx = dx;
-  player.nextDy = dy;
-}
-
-function endGame() {
-  running = false;
-  hud.hidden = true;
-  finalScore.textContent = scoreEl.textContent + " territory";
-  gameOver.hidden = false;
+  if (!running || paused || !socket || socket.readyState !== WebSocket.OPEN) return;
+  socket.send(JSON.stringify({ type: "direction", dx, dy }));
 }
 
 function togglePause(force) {
@@ -345,7 +209,7 @@ function togglePause(force) {
 window.addEventListener("resize", resize);
 window.addEventListener("keydown", event => {
   const key = event.key.toLowerCase();
-  if (["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d"," "].includes(key)) event.preventDefault();
+  if (["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d"].includes(key)) event.preventDefault();
   if (key === "arrowup" || key === "w") setDirection(0, -1);
   if (key === "arrowdown" || key === "s") setDirection(0, 1);
   if (key === "arrowleft" || key === "a") setDirection(-1, 0);
@@ -353,14 +217,26 @@ window.addEventListener("keydown", event => {
   if (key === "escape" || key === "p") togglePause();
 });
 
-document.getElementById("play-button").addEventListener("click", initGame);
-document.getElementById("again-button").addEventListener("click", initGame);
+document.getElementById("play-button").addEventListener("click", connect);
+document.getElementById("again-button").addEventListener("click", () => location.reload());
 document.getElementById("pause-button").addEventListener("click", () => togglePause(true));
 document.getElementById("resume-button").addEventListener("click", () => togglePause(false));
-document.getElementById("restart-button").addEventListener("click", initGame);
+document.getElementById("restart-button").addEventListener("click", () => location.reload());
 playerName.addEventListener("keydown", event => {
-  if (event.key === "Enter") initGame();
+  if (event.key === "Enter") connect();
 });
+shareButton.addEventListener("click", async () => {
+  const url = location.href;
+  try {
+    await navigator.clipboard.writeText(url);
+    shareButton.textContent = "ROOM LINK COPIED";
+  } catch {
+    prompt("Copy this room link:", url);
+  }
+});
+
+const queryRoom = new URL(location.href).searchParams.get("room");
+if (queryRoom) roomCode.value = queryRoom.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
 
 let pointerStart = null;
 canvas.addEventListener("pointerdown", event => {
