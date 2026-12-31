@@ -13,7 +13,8 @@ const mimeTypes = {
   ".html": "text/html",
   ".css": "text/css",
   ".js": "text/javascript",
-  ".json": "application/json"
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json"
 };
 
 const server = http.createServer((req, res) => {

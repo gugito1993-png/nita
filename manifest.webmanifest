@@ -1,0 +1,9 @@
+{
+  "name": "Paper Arena",
+  "short_name": "Paper Arena",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#72cbed",
+  "theme_color": "#72cbed",
+  "orientation": "any"
+}

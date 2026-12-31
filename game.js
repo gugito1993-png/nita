@@ -222,6 +222,15 @@ document.getElementById("again-button").addEventListener("click", () => location
 document.getElementById("pause-button").addEventListener("click", () => togglePause(true));
 document.getElementById("resume-button").addEventListener("click", () => togglePause(false));
 document.getElementById("restart-button").addEventListener("click", () => location.reload());
+document.querySelectorAll("[data-direction]").forEach(button => {
+  const press = event => {
+    event.preventDefault();
+    const [dx, dy] = button.dataset.direction.split(",").map(Number);
+    setDirection(dx, dy);
+  };
+  button.addEventListener("pointerdown", press);
+  button.addEventListener("touchstart", press, { passive: false });
+});
 playerName.addEventListener("keydown", event => {
   if (event.key === "Enter") connect();
 });

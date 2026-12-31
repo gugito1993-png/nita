@@ -12,6 +12,8 @@ html, body {
   height: 100%;
   margin: 0;
   overflow: hidden;
+  touch-action: none;
+  overscroll-behavior: none;
 }
 
 body {
@@ -276,10 +278,57 @@ kbd {
 
 [hidden] { display: none !important; }
 
+#mobile-controls { display: none; }
+
 @media (max-width: 600px) {
   .panel { padding: 32px 24px 28px; }
   #controls { display: none; }
   .hud-top { padding: 10px; }
   #pause-button { right: 10px; top: 10px; }
   #share-button { right: 60px; top: 10px; }
+
+  #mobile-controls {
+    position: absolute;
+    z-index: 8;
+    left: 18px;
+    bottom: max(18px, env(safe-area-inset-bottom));
+    width: 156px;
+    height: 156px;
+    display: grid;
+    grid-template-columns: repeat(3, 52px);
+    grid-template-rows: repeat(3, 52px);
+    filter: drop-shadow(0 8px 16px rgba(27, 84, 112, 0.24));
+  }
+
+  .dpad {
+    width: 52px;
+    height: 52px;
+    border: 3px solid rgba(255, 255, 255, 0.82);
+    border-radius: 16px;
+    background: rgba(28, 86, 119, 0.62);
+    color: #fff;
+    font-size: 17px;
+    box-shadow: 0 5px 0 rgba(19, 63, 88, 0.62);
+    backdrop-filter: blur(8px);
+  }
+
+  .dpad:active { transform: translateY(3px); box-shadow: 0 2px 0 rgba(19,63,88,.62); }
+  .dpad.up { grid-column: 2; grid-row: 1; }
+  .dpad.left { grid-column: 1; grid-row: 2; }
+  .dpad.center {
+    grid-column: 2;
+    grid-row: 2;
+    border-radius: 50%;
+    background: rgba(255,255,255,.24);
+    pointer-events: none;
+  }
+  .dpad.right { grid-column: 3; grid-row: 2; }
+  .dpad.down { grid-column: 2; grid-row: 3; }
+
+  .score-card, .rank-card {
+    height: 54px;
+    min-width: 96px;
+  }
+  .rank-card { min-width: 58px; }
+  .score-card strong, .rank-card strong { font-size: 18px; }
 }
