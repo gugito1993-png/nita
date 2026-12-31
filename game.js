@@ -13,7 +13,7 @@ const finalScore = document.getElementById("final-score");
 const COLS = 48;
 const ROWS = 48;
 const BOT_COUNT = 7;
-const colors = ["#55e1ce", "#ffcc52", "#ff7b75", "#8f82ff", "#4db7ff", "#f58ac7", "#91dd69", "#ff9f43"];
+const colors = ["#2e9fdf", "#ffce3e", "#ef5d78", "#7f72dc", "#4ec5b3", "#f58ac7", "#91dd69", "#ff9f43"];
 
 let cellSize = 16;
 let grid = [];
@@ -239,12 +239,12 @@ function worldCenter() {
 
 function draw() {
   ctx.clearRect(0, 0, innerWidth, innerHeight);
-  ctx.fillStyle = "#111826";
+  ctx.fillStyle = "#72cbed";
   ctx.fillRect(0, 0, innerWidth, innerHeight);
   worldCenter();
 
   if (!ownerGrid.length) {
-    ctx.fillStyle = "#171f2e";
+    ctx.fillStyle = "#eaf8f4";
     ctx.fillRect(camera.x, camera.y, COLS * cellSize, ROWS * cellSize);
     return;
   }
@@ -252,7 +252,7 @@ function draw() {
   ctx.save();
   ctx.translate(camera.x, camera.y);
 
-  ctx.fillStyle = "#171f2e";
+  ctx.fillStyle = "#eaf8f4";
   ctx.fillRect(0, 0, COLS * cellSize, ROWS * cellSize);
 
   for (let y = 0; y < ROWS; y++) {
