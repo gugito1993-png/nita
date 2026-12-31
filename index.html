@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Territory.io</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main id="game-shell">
+      <canvas id="game" aria-label="Territory game"></canvas>
+
+      <section id="start-screen" class="panel">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <h1>TERRITORY<span>.IO</span></h1>
+        </div>
+        <p class="tagline">Claim the arena. Defend your trail.</p>
+
+        <label class="name-field">
+          <span>PLAYER NAME</span>
+          <input id="player-name" maxlength="12" value="Player" autocomplete="off" />
+        </label>
+
+        <button id="play-button" type="button">
+          <span>PLAY</span>
+          <i aria-hidden="true"></i>
+        </button>
+      </section>
+
+      <section id="hud" hidden>
+        <div class="hud-top">
+          <div class="score-card">
+            <span class="score-label">TERRITORY</span>
+            <strong id="score">0%</strong>
+          </div>
+          <div class="rank-card">
+            <span class="rank-label">RANK</span>
+            <strong id="rank">1</strong>
+          </div>
+        </div>
+        <button id="pause-button" type="button" aria-label="Pause">Ⅱ</button>
+      </section>
+
+      <section id="pause-screen" class="panel compact" hidden>
+        <h2>PAUSED</h2>
+        <button id="resume-button" type="button">RESUME</button>
+        <button id="restart-button" type="button" class="secondary">NEW GAME</button>
+      </section>
+
+      <section id="game-over" class="panel compact" hidden>
+        <span class="overline">GAME OVER</span>
+        <h2 id="final-score">0% territory</h2>
+        <button id="again-button" type="button">PLAY AGAIN</button>
+      </section>
+
+      <div id="controls">
+        <span>MOVE</span>
+        <div class="keys">
+          <kbd>W</kbd>
+          <div><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div>
+        </div>
+        <span class="or">or arrow keys</span>
+      </div>
+    </main>
+    <script src="game.js"></script>
+  </body>
+</html>
